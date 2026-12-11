@@ -158,13 +158,13 @@ static BOOL SMSBoolResult(id result) {
 	BOOL ok = SMSBoolResult(result);
 	NSMutableDictionary *outcome = [NSMutableDictionary dictionaryWithObject:@(ok) forKey:@"ok"];
 	if ([result isKindOfClass:[NSDictionary class]]) {
-		for (NSString *key in @[@"reason", @"service", @"from"]) {
+		for (NSString *key in @[@"reason", @"service", @"from", @"guid"]) {
 			if ([result[key] isKindOfClass:[NSString class]]) outcome[key] = result[key];
 		}
 	}
 	if (!result) outcome[@"reason"] = @"springboard_unreachable";
 	if (!ok && !outcome[@"reason"]) outcome[@"reason"] = @"unknown";
-	SMSAppLog(@"event=send_text ok=%d reason=%@ service=%@ from_requested=%d from_reported=%d body_length=%lu attachments=%lu", ok, outcome[@"reason"] ?: @"none", outcome[@"service"] ?: @"?", from.length > 0, outcome[@"from"] != nil, (unsigned long)body.length, (unsigned long)files.count);
+	SMSAppLog(@"event=send_text ok=%d reason=%@ service=%@ from_requested=%d from_reported=%d guid_reported=%d body_length=%lu attachments=%lu", ok, outcome[@"reason"] ?: @"none", outcome[@"service"] ?: @"?", from.length > 0, outcome[@"from"] != nil, outcome[@"guid"] != nil, (unsigned long)body.length, (unsigned long)files.count);
 	return outcome;
 }
 

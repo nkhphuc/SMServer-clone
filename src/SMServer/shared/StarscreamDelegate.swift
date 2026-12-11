@@ -9,6 +9,41 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 	var request_manager = RequestManager.sharedManager
 	static let sharedDelegate = StarscreamDelegate()
 
+	/// Called (on the main queue) when an open or opening connection drops without disconnect() being called.
+	/// ServerDelegate uses it to schedule a reconnect.
+	var onUnexpectedDisconnect: (() -> Void)? = nil
+	/// Called (on the main queue) when the connection is established. ServerDelegate uses it to reset the retry backoff.
+	var onConnected: (() -> Void)? = nil
+
+	/// Watchdog: if nothing at all (text, ping, pong) arrives for this long, treat the connection as dead.
+	/// The server pings every 30 s, so 120 s means several missed pings.
+	static let silence_limit: TimeInterval = 120
+	var last_activity = Date()
+	var watchdog: DispatchSourceTimer? = nil
+
+	func startWatchdog() {
+		stopWatchdog()
+		last_activity = Date()
+		let timer = DispatchSource.makeTimerSource(queue: .main)
+		timer.schedule(deadline: .now() + 30, repeating: 30)
+		timer.setEventHandler { [weak self] in
+			guard let self = self else { return }
+			let silent = Date().timeIntervalSince(self.last_activity)
+			if silent > StarscreamDelegate.silence_limit {
+				Const.log("event=remote.watchdog.dead_connection silent_s=\(Int(silent))", warning: true)
+				self.socket?.forceDisconnect()
+				self.socketDisconnected()
+			}
+		}
+		watchdog = timer
+		timer.resume()
+	}
+
+	func stopWatchdog() {
+		watchdog?.cancel()
+		watchdog = nil
+	}
+
 	func registerAndConnect() -> Bool {
 		guard let id = (settings.remote_id ?? getID()) else {
 			return false
@@ -27,6 +62,12 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 
 		let pinner = FoundationSecurity(allowSelfSigned: true)
 
+		/// Drop any previous socket first, so its late events can't be mistaken for the new connection's.
+		if let old = socket {
+			old.delegate = nil
+			old.forceDisconnect()
+		}
+
 		socket = WebSocket(request: req, certPinner: pinner)
 		socket?.respondToPingWithPong = true
 		socket?.delegate = self
@@ -42,6 +83,7 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 		// need to set disconnected state before actually disconnecting
 		// or else it'll think we accidentally disconnected and will try to reconnect
 		setSocketState(new_state: .Disconnected(false))
+		stopWatchdog()
 
 		socket?.disconnect()
 		_ = self.deregister() // eh we'll handle the result later
@@ -131,11 +173,22 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 	}
 
 	func didReceive(event: WebSocketEvent, client: WebSocket) {
-		Const.log("Received event: \(event)")
+		/// Ignore late events from a socket we've already replaced.
+		guard client === socket else { return }
+		last_activity = Date()
+
+		switch event {
+			case .text(_):
+				break
+			default:
+				Const.log("Received event: \(event)")
+		}
 		switch event {
 			case .connected(_):
 				setSocketState(new_state: .Connected)
-			case .disconnected(_, _), .cancelled, .error(_), .reconnectSuggested(_):
+				startWatchdog()
+				onConnected?()
+			case .disconnected(_, _), .cancelled, .error(_), .reconnectSuggested(true):
 				socketDisconnected()
 			case .text(let string):
 				// we can't really just send a battery message when they first connect since the .connected(_) event
@@ -157,6 +210,9 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 				break
 			default:
 				setSocketState(new_state: .Disconnected(true))
+				stopWatchdog()
+				Const.log("event=remote.disconnected.unexpected", warning: true)
+				DispatchQueue.main.async { self.onUnexpectedDisconnect?() }
 		}
 	}
 

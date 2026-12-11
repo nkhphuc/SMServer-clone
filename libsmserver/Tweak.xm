@@ -578,6 +578,14 @@ static NSDictionary *SMSSendResult(BOOL ok, NSString *reason, NSString *service,
 	return result;
 }
 
+/// Same as SMSSendResult, plus the sent message's guid so callers can look up its delivery status later.
+static NSDictionary *SMSSendResultWithGUID(BOOL ok, NSString *reason, NSString *service, NSString *from, id message) {
+	NSMutableDictionary *result = [SMSSendResult(ok, reason, service, from) mutableCopy];
+	NSString *guid = [message respondsToSelector:@selector(guid)] ? [message guid] : nil;
+	if ([guid isKindOfClass:[NSString class]] && guid.length) result[@"guid"] = guid;
+	return result;
+}
+
 static NSString *SMSSentFromAddress(IMChat *chat, IMMessage *message) {
 	IMHandle *handle = [message respondsToSelector:@selector(sender)] ? [message sender] : nil;
 	NSString *identifier = [handle respondsToSelector:@selector(ID)] ? [handle ID] : nil;
@@ -879,7 +887,7 @@ static NSString *SMSSentFromAddress(IMChat *chat, IMMessage *message) {
 			NSString *sentFrom = SMSSentFromAddress(chat, message);
 			SMSLog(@"event=send_text_dispatched path=composition service=%@ attachments=%lu from=%@ guid=%@", service, (unsigned long)added, sentFrom.length ? SMSAddressType(sentFrom) : @"unknown", [message respondsToSelector:@selector(guid)] ? [message guid] : @"?");
 			if (attachments.count && !added) return SMSSendResult(NO, @"attachment_unreadable", service, sentFrom);
-			return SMSSendResult(YES, nil, service, sentFrom);
+			return SMSSendResultWithGUID(YES, nil, service, sentFrom, message);
 		}
 		if (chat && !attachments.count) {
 			Class messageClass = %c(IMMessage);
@@ -896,7 +904,7 @@ static NSString *SMSSentFromAddress(IMChat *chat, IMMessage *message) {
 			[chat sendMessage:message];
 			NSString *sentFrom = SMSSentFromAddress(chat, message);
 			SMSLog(@"event=send_text_dispatched path=imchat from=%@ guid=%@", sentFrom.length ? SMSAddressType(sentFrom) : @"unknown", [message guid]);
-			return SMSSendResult(YES, nil, service, sentFrom);
+			return SMSSendResultWithGUID(YES, nil, service, sentFrom, message);
 		}
 		SMSLog(@"event=send_text_failed reason=no_conversation chat=%d conversation=%d", chat != nil, conversation != nil);
 		return SMSSendResult(NO, @"no_conversation", nil, nil);

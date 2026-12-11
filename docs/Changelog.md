@@ -1,4 +1,10 @@
 # Changelog
+Local changes (not released; our `feat/delivery-status` branch)
+ - Messages include `delivery_status` (`sent`, `delivered`, `failed` or `pending` for messages you sent; `null` for received ones), plus `is_sent`, `is_delivered`, `error`, `date_delivered` and `date_delivered_unix`. SMS never reaches `delivered`: iPhones get no SMS delivery reports
+ - Sending returns the sent message's `guid` (`POST /api/v1/.../messages`), so its status can be followed with `GET /api/v1/messages/{guid}`. Needs the matching libsmserver build
+ - The remote connection replies to `send-message` with `{ok, guid, service, from, reason}` instead of sending nothing
+ - The remote connection reconnects by itself after any drop (5, 10, 20, 40 s, then every 60 s, no limit), and closes and reconnects a connection that has been silent for 2 minutes. Before, it tried 8 times at start-up only and never reconnected after a drop
+
 0.9.2 &rightarrow; 0.9.3
  - Send iMessages from a chosen address with `from` on `POST /api/v1/chats/{chat_id}/messages`, `POST /api/v1/messages` and `POST /send`
  - New `GET /api/v1/senders` lists the addresses this iPhone can send from

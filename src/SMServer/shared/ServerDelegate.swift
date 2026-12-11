@@ -56,6 +56,8 @@ struct SendOutcome {
 	let reason: String?
 	let service: String?
 	let from: String?
+	/// guid of the sent message, when the tweak reports it; use it to look up delivery status.
+	var guid: String? = nil
 
 	var isSenderProblem: Bool {
 		return reason?.hasPrefix("sender_") ?? false
@@ -170,9 +172,11 @@ class ServerDelegate {
 	var routes_registered = false
 	var last_remote_error: String? = nil
 	var remote_retry_attempt: Int = 0
-	static let remote_retry_max_attempts: Int = 8
+	/// True while a reconnect is already scheduled, so a burst of failure events schedules only one.
+	var remote_retry_pending = false
+	/// Reconnect delay: 5 s, 10 s, 20 s, 40 s, then every 60 s, for as long as the server runs. Never gives up.
 	static let remote_retry_base_delay: Double = 5
-	static let remote_retry_max_delay: Double = 120
+	static let remote_retry_max_delay: Double = 60
 
 	var main_page: String = ""
 	var gatekeeper_page: String = ""
@@ -357,6 +361,17 @@ class ServerDelegate {
 		registerRoutes()
 
 		if and_socket && settings.run_remote {
+			starscream.onConnected = { [weak self] in
+				guard let self = self else { return }
+				self.remote_retry_attempt = 0
+				self.last_remote_error = nil
+				Const.log("event=remote.connected addr=\(self.settings.remote_addr)")
+			}
+			starscream.onUnexpectedDisconnect = { [weak self] in
+				guard let self = self, self.did_start, self.settings.run_remote else { return }
+				Const.log("event=remote.reconnect.needed attempt=\(self.remote_retry_attempt)")
+				self.scheduleRemoteRetry(after: self.remote_retry_attempt)
+			}
 			connectRemote(attempt: 0)
 		}
 
@@ -434,25 +449,34 @@ class ServerDelegate {
 		scheduleRemoteRetry(after: attempt)
 	}
 
+	/// Schedules the next connection attempt. There is no attempt limit: the phone keeps trying
+	/// (5 s, 10 s, 20 s, 40 s, then every 60 s) for as long as the server is running with remote enabled.
 	func scheduleRemoteRetry(after attempt: Int) {
-		guard attempt < ServerDelegate.remote_retry_max_attempts else {
-			Const.log("event=remote.connect.giving_up addr=\(settings.remote_addr) attempts=\(attempt + 1)", warning: true)
-			return
-		}
-
-		let delay = min(ServerDelegate.remote_retry_base_delay * pow(2.0, Double(attempt)), ServerDelegate.remote_retry_max_delay)
-		Const.log("event=remote.connect.retry_scheduled attempt=\(attempt + 1) delay_s=\(Int(delay))")
-
-		DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) {
-			guard self.did_start, self.settings.run_remote else {
-				Const.log("event=remote.connect.retry_cancelled reason=\(self.did_start ? "remote_disabled" : "server_stopped")")
+		DispatchQueue.main.async {
+			guard !self.remote_retry_pending else {
+				Const.log("event=remote.connect.retry_already_scheduled")
 				return
 			}
-			switch self.starscream.socket_state {
-				case .Connected, .Connecting, .Reconnecting:
-					Const.log("event=remote.connect.retry_skipped state=\(self.starscream.socket_state)")
-				default:
-					self.connectRemote(attempt: attempt + 1)
+			self.remote_retry_pending = true
+
+			let delay = min(ServerDelegate.remote_retry_base_delay * pow(2.0, Double(min(attempt, 10))), ServerDelegate.remote_retry_max_delay)
+			Const.log("event=remote.connect.retry_scheduled attempt=\(attempt + 1) delay_s=\(Int(delay))")
+
+			DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+				self.remote_retry_pending = false
+				guard self.did_start, self.settings.run_remote else {
+					Const.log("event=remote.connect.retry_cancelled reason=\(self.did_start ? "remote_disabled" : "server_stopped")")
+					return
+				}
+				switch self.starscream.socket_state {
+					case .Connected, .Connecting, .Reconnecting:
+						Const.log("event=remote.connect.retry_skipped state=\(self.starscream.socket_state)")
+					default:
+						/// registerAndConnect blocks on an HTTP request, so run it off the main queue.
+						DispatchQueue.global(qos: .utility).async {
+							self.connectRemote(attempt: attempt + 1)
+						}
+				}
 			}
 		}
 	}
@@ -643,6 +667,12 @@ class ServerDelegate {
 			decorated["date_read_unix"] = Const.appleToUnix(Double(read))
 		} else {
 			decorated["date_read_unix"] = NSNull()
+		}
+
+		if let delivered = decorated["date_delivered"] as? Int, delivered > 0 {
+			decorated["date_delivered_unix"] = Const.appleToUnix(Double(delivered))
+		} else if decorated["date_delivered"] != nil {
+			decorated["date_delivered_unix"] = NSNull()
 		}
 
 		if let attachments = decorated["attachments"] as? [[String: String]] {
@@ -1851,7 +1881,7 @@ class ServerDelegate {
 		}
 		switch outcome.code {
 			case 200:
-				return ["ok": true, "accepted": true, "chat_id": chat_id, "attachments": files.count + photos.count, "from": ServerDelegate.orNull(outcome.from), "service": ServerDelegate.orNull(outcome.service)]
+				return ["ok": true, "accepted": true, "chat_id": chat_id, "attachments": files.count + photos.count, "from": ServerDelegate.orNull(outcome.from), "service": ServerDelegate.orNull(outcome.service), "guid": ServerDelegate.orNull(outcome.guid)]
 			case 400:
 				throw APIError.badRequest("Nothing to send")
 			default:
@@ -2113,11 +2143,12 @@ class ServerDelegate {
 			code: ok ? 200 : 503,
 			reason: ok ? nil : (result["reason"] as? String ?? "unknown"),
 			service: result["service"] as? String,
-			from: result["from"] as? String
+			from: result["from"] as? String,
+			guid: result["guid"] as? String
 		)
 		let code = outcome.isSenderProblem ? 400 : outcome.code
-		Const.log("event=message.send.ipc chat=\(address) ok=\(ok) reason=\(outcome.reason ?? "none") service=\(outcome.service ?? "none") from_given=\(!from.isEmpty) from_reported=\(outcome.from != nil) files=\(files.count)")
-		return SendOutcome(code: code, reason: outcome.reason, service: outcome.service, from: outcome.from)
+		Const.log("event=message.send.ipc chat=\(address) ok=\(ok) reason=\(outcome.reason ?? "none") service=\(outcome.service ?? "none") from_given=\(!from.isEmpty) from_reported=\(outcome.from != nil) guid_reported=\(outcome.guid != nil) files=\(files.count)")
+		return SendOutcome(code: code, reason: outcome.reason, service: outcome.service, from: outcome.from, guid: outcome.guid)
 	}
 
 	static func sendGetRequest(params: [String:String]) -> (Int, String) {

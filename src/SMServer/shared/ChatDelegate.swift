@@ -293,6 +293,26 @@ final class ChatDelegate {
 				texts[i]["date_read"] = Int(read)
 			}
 
+			/// Delivery status of messages sent from this phone. Only present when the query selected these columns.
+			if texts[i]["is_sent"] != nil || texts[i]["error"] != nil {
+				let is_sent = texts[i]["is_sent"] as? String == "1"
+				let is_delivered = texts[i]["is_delivered"] as? String == "1"
+				let error = Int(texts[i]["error"] as? String ?? "") ?? 0
+				texts[i]["is_sent"] = is_sent
+				texts[i]["is_delivered"] = is_delivered
+				texts[i]["error"] = error
+				texts[i]["date_delivered"] = Int(texts[i]["date_delivered"] as? String ?? "") ?? 0
+
+				/// is_from_me was already converted to Bool above, but accept the raw string too.
+				if texts[i]["is_from_me"] as? Bool == true || texts[i]["is_from_me"] as? String == "1" {
+					/// "failed": Messages recorded an error. "delivered": carrier (SMS) or Apple (iMessage) confirmed it.
+					/// "sent": left the phone, no confirmation yet. "pending": still queued on the phone.
+					texts[i]["delivery_status"] = error != 0 ? "failed" : is_delivered ? "delivered" : is_sent ? "sent" : "pending"
+				} else {
+					texts[i]["delivery_status"] = NSNull()
+				}
+			}
+
 			if let cache = texts[i]["cache_has_attachments"] as? String {
 				texts[i]["cache_has_attachments"] = cache == "1"
 			}
@@ -530,7 +550,7 @@ final class ChatDelegate {
 
 		var messages: [[String:Any]] = selectFromSql(
 			db: db,
-			columns: ["m.ROWID", "m.guid", "m.text", "m.attributedBody", "m.subject", "m.is_from_me", "m.date", "m.date_read", "m.service", "m.cache_has_attachments", "m.balloon_bundle_id", "m.payload_data", "m.associated_message_guid", "m.associated_message_type", "m.item_type", "m.group_action_type", "m.other_handle", "h.id"] + receivingAddressColumns(db: db),
+			columns: ["m.ROWID", "m.guid", "m.text", "m.attributedBody", "m.subject", "m.is_from_me", "m.date", "m.date_read", "m.is_sent", "m.is_delivered", "m.date_delivered", "m.error", "m.service", "m.cache_has_attachments", "m.balloon_bundle_id", "m.payload_data", "m.associated_message_guid", "m.associated_message_type", "m.item_type", "m.group_action_type", "m.other_handle", "h.id"] + receivingAddressColumns(db: db),
 			table: "message m",
 			condition: "left join handle h on h.ROWID = m.handle_id where m.ROWID in (select message_id from chat_message_join where chat_id in (select ROWID from chat where chat_identifier is \(fixed_num)\(from_string))) order by m.date desc",
 			args: num.split(separator: ",").map({String($0)}),
@@ -1161,7 +1181,7 @@ final class ChatDelegate {
 		for _ in 0..<10 {
 			text_array = selectFromSql(
 				db: db,
-				columns: ["m.ROWID", "m.guid", "m.text", "m.attributedBody", "m.subject", "m.is_from_me", "m.date", "m.date_read", "m.service", "m.cache_has_attachments", "m.handle_id", "m.balloon_bundle_id", "m.associated_message_guid", "m.associated_message_type", "h.id", "c.chat_identifier", "c.room_name"] + receivingAddressColumns(db: db),
+				columns: ["m.ROWID", "m.guid", "m.text", "m.attributedBody", "m.subject", "m.is_from_me", "m.date", "m.date_read", "m.is_sent", "m.is_delivered", "m.date_delivered", "m.error", "m.service", "m.cache_has_attachments", "m.handle_id", "m.balloon_bundle_id", "m.associated_message_guid", "m.associated_message_type", "h.id", "c.chat_identifier", "c.room_name"] + receivingAddressColumns(db: db),
 				table: "message m",
 				condition: "left join handle h on h.ROWID = m.handle_id inner join chat_message_join j on j.message_id = m.ROWID inner join chat c on j.chat_id = c.ROWID where m.guid is ?",
 				args: [guid],

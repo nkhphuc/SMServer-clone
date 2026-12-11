@@ -76,7 +76,16 @@ class RequestManager {
 			if (dict["attachments"] as? [[String:Any]] ?? [[String:Any]]()).count > 0 {
 				pending_sends[id] = msg_req
 			} else {
-				_ = ServerDelegate.sendText(params: dict, new_files: [String]())
+				/// Reply with the outcome and the message guid, so the remote side can track delivery status by guid.
+				let outcome = ServerDelegate.sendText(params: dict, new_files: [String]())
+				let reply: [String: Any] = [
+					"ok": outcome.code == 200,
+					"guid": outcome.guid ?? NSNull(),
+					"service": outcome.service ?? NSNull(),
+					"from": outcome.from ?? NSNull(),
+					"reason": outcome.reason ?? NSNull()
+				]
+				self.sendRequestResponse(msg, data: reply)
 			}
 		}
 	}
