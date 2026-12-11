@@ -6,6 +6,13 @@
 
 This repository is a maintained fork of [itsjunetime/smserver](https://github.com/itsjunetime/smserver) (by way of [jsupa/smserver-fork](https://github.com/jsupa/smserver-fork)). The upstream project stopped development before rootless jailbreaks and iOS 16. This fork targets **rootless jailbreaks (Dopamine, palera1n) on iOS 15 and 16**. It was tested on an iPhone X running iOS 16.7.16 with Dopamine and ElleKit.
 
+> **About this copy.** [nkhphuc/SMServer-clone](https://github.com/nkhphuc/SMServer-clone) is a modified copy of [ssut/ios-smsserver](https://github.com/ssut/ios-smsserver), changed in December 2026 by Nguyen Khoa Hoang Phuc. The changes:
+> - **Delivery status:** every message includes `delivery_status` (`sent`, `delivered`, `failed` or `pending`) and the raw `is_sent`, `is_delivered`, `error` and `date_delivered` fields.
+> - **Message ID on send:** sending returns the sent message's `guid`, over `/api/v1` and as the reply to the remote `send-message` command.
+> - **Remote connection that reconnects by itself** after any drop, with a watchdog for silent connections.
+>
+> Modified files: `libsmserver/Tweak.xm`, `src/SMServer/ios/Sender.m`, `src/SMServer/shared/ChatDelegate.swift`, `src/SMServer/shared/RequestManager.swift`, `src/SMServer/shared/ServerDelegate.swift`, `src/SMServer/shared/StarscreamDelegate.swift`, `docs/API/v1.md`, `docs/API/Remote.md`, `docs/Changelog.md` and this README. See [docs/Changelog.md](docs/Changelog.md). Like the original, this copy is licensed under the [GNU General Public License v3.0](LICENSE) and comes with no warranty.
+
 ## What changed from upstream
 
 - **No libMRYIPC.** The app and the SpringBoard tweak talk over two Unix domain sockets in `/var/mobile/Library/SMServer/`. The sockets are owned by `mobile`, use mode `0600`, and the peer uid is checked. Every call has a timeout, and an IPC failure never throws into SpringBoard or the app. Upstream MRYIPC needs a helper tweak injected into MobileGestaltHelper and aborts the calling process whenever a lookup fails.

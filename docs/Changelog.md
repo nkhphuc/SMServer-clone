@@ -1,5 +1,5 @@
 # Changelog
-Local changes (not released; our `feat/delivery-status` branch)
+SMServer-clone changes (December 2026, on top of ssut/ios-smsserver 0.9.4)
  - Messages include `delivery_status` (`sent`, `delivered`, `failed` or `pending` for messages you sent; `null` for received ones), plus `is_sent`, `is_delivered`, `error`, `date_delivered` and `date_delivered_unix`. SMS never reaches `delivered`: iPhones get no SMS delivery reports
  - Sending returns the sent message's `guid` (`POST /api/v1/.../messages`), so its status can be followed with `GET /api/v1/messages/{guid}`. Needs the matching libsmserver build
  - The remote connection replies to `send-message` with `{ok, guid, service, from, reason}` instead of sending nothing
