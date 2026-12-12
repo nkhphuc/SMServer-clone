@@ -422,10 +422,8 @@ final class ServerController: ObservableObject {
 			case .Disconnected(let retry):
 				socketStatusText = "Remote socket disconnected"
 				remoteId = nil
+				/// ServerDelegate schedules the reconnect (scheduleRemoteRetry); the view only shows the state.
 				Const.log("event=ui.socket.disconnected retry=\(retry)")
-				if retry {
-					reconnectSocket()
-				}
 			case .Connecting:
 				socketStatusText = "Remote socket connecting…"
 			case .Connected:
@@ -438,18 +436,6 @@ final class ServerController: ObservableObject {
 				socketStatusText = "Remote socket failed to connect"
 				remoteId = nil
 				Const.log("event=ui.socket.failed", warning: true)
-		}
-	}
-
-	private func reconnectSocket() {
-		Const.log("event=ui.socket.reconnect")
-		let starscream = server.starscream
-
-		DispatchQueue.global(qos: .utility).async {
-			starscream.setSocketState(new_state: .Reconnecting)
-			let connected = starscream.registerAndConnect()
-			starscream.setSocketState(new_state: connected ? .Connected : .FailedConnect)
-			Const.log("event=ui.socket.reconnect_result success=\(connected)", warning: !connected)
 		}
 	}
 

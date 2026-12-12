@@ -25,6 +25,9 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 	/// is always scheduled. Without it, an attempt stuck in Connecting stopped all reconnects for good.
 	static let connect_timeout: TimeInterval = 15
 	var connect_timer: DispatchWorkItem? = nil
+	/// Set only by the current socket's .connected event. The timer checks this, not socket_state,
+	/// so a state set by anything else can't hide a connection that never opened.
+	var socket_did_connect = false
 
 	func startWatchdog() {
 		stopWatchdog()
@@ -54,7 +57,7 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 		connect_timer?.cancel()
 		let item = DispatchWorkItem { [weak self, weak client] in
 			guard let self = self, let client = client, client === self.socket else { return }
-			guard case .Connecting = self.socket_state else { return }
+			guard !self.socket_did_connect else { return }
 			Const.log("event=remote.connect.timeout after_s=\(Int(StarscreamDelegate.connect_timeout))", warning: true)
 			client.delegate = nil
 			client.forceDisconnect()
@@ -97,6 +100,7 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 		client.respondToPingWithPong = true
 		client.delegate = self
 		socket = client
+		socket_did_connect = false
 
 		/// Set Connecting before connect(): a refused connection can report its error on the main queue
 		/// before this (background) thread gets past connect(). If the state were still Disconnected then,
@@ -217,6 +221,7 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 		switch event {
 			case .connected(_):
 				stopConnectTimer()
+				socket_did_connect = true
 				setSocketState(new_state: .Connected)
 				startWatchdog()
 				onConnected?()

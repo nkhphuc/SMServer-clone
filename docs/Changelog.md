@@ -4,7 +4,7 @@ SMServer-clone changes (December 2026, on top of ssut/ios-smsserver 0.9.4)
  - Sending returns the sent message's `guid` (`POST /api/v1/.../messages`), so its status can be followed with `GET /api/v1/messages/{guid}`. Needs the matching libsmserver build
  - The remote connection replies to `send-message` with `{ok, guid, service, from, reason}` instead of sending nothing
  - The remote connection reconnects by itself after any drop (5, 10, 20, 40 s, then every 60 s, no limit), and closes and reconnects a connection that has been silent for 2 minutes. Before, it tried 8 times at start-up only and never reconnected after a drop
- - Fixed: the remote connection could stop reconnecting for good while the remote server was down. A refused connection could report its error before the attempt was marked as connecting, so the error was ignored and no retry was scheduled. A connection attempt that neither connects nor fails within 15 s is now dropped and retried
+ - Fixed: the remote connection stopped reconnecting for good when the remote server was down for more than a few seconds. The main view started its own reconnect after a drop and marked it connected as soon as it started; when the server refused it (which Starscream does not report), the state stayed "connected" and every later retry skipped itself. Reconnects now come only from the retry schedule, the state changes before connecting, and an attempt that has not connected within 15 s is dropped and retried
 
 0.9.2 &rightarrow; 0.9.3
  - Send iMessages from a chosen address with `from` on `POST /api/v1/chats/{chat_id}/messages`, `POST /api/v1/messages` and `POST /send`
