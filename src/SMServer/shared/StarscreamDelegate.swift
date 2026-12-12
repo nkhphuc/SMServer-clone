@@ -21,6 +21,11 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 	var last_activity = Date()
 	var watchdog: DispatchSourceTimer? = nil
 
+	/// A connection attempt that has not connected or failed after this long is dropped, so a retry
+	/// is always scheduled. Without it, an attempt stuck in Connecting stopped all reconnects for good.
+	static let connect_timeout: TimeInterval = 15
+	var connect_timer: DispatchWorkItem? = nil
+
 	func startWatchdog() {
 		stopWatchdog()
 		last_activity = Date()
@@ -42,6 +47,26 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 	func stopWatchdog() {
 		watchdog?.cancel()
 		watchdog = nil
+	}
+
+	/// Runs on the main queue, where Starscream delivers socket events.
+	func startConnectTimer(for client: WebSocket) {
+		connect_timer?.cancel()
+		let item = DispatchWorkItem { [weak self, weak client] in
+			guard let self = self, let client = client, client === self.socket else { return }
+			guard case .Connecting = self.socket_state else { return }
+			Const.log("event=remote.connect.timeout after_s=\(Int(StarscreamDelegate.connect_timeout))", warning: true)
+			client.delegate = nil
+			client.forceDisconnect()
+			self.socketDisconnected()
+		}
+		connect_timer = item
+		DispatchQueue.main.asyncAfter(deadline: .now() + StarscreamDelegate.connect_timeout, execute: item)
+	}
+
+	func stopConnectTimer() {
+		connect_timer?.cancel()
+		connect_timer = nil
 	}
 
 	func registerAndConnect() -> Bool {
@@ -68,13 +93,18 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 			old.forceDisconnect()
 		}
 
-		socket = WebSocket(request: req, certPinner: pinner)
-		socket?.respondToPingWithPong = true
-		socket?.delegate = self
+		let client = WebSocket(request: req, certPinner: pinner)
+		client.respondToPingWithPong = true
+		client.delegate = self
+		socket = client
 
-		socket?.connect()
-
+		/// Set Connecting before connect(): a refused connection can report its error on the main queue
+		/// before this (background) thread gets past connect(). If the state were still Disconnected then,
+		/// socketDisconnected() ignored the error, no retry was scheduled, and the phone never reconnected.
 		setSocketState(new_state: .Connecting)
+		DispatchQueue.main.async { self.startConnectTimer(for: client) }
+
+		client.connect()
 
 		return true
 	}
@@ -84,6 +114,7 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 		// or else it'll think we accidentally disconnected and will try to reconnect
 		setSocketState(new_state: .Disconnected(false))
 		stopWatchdog()
+		DispatchQueue.main.async { self.stopConnectTimer() }
 
 		socket?.disconnect()
 		_ = self.deregister() // eh we'll handle the result later
@@ -185,6 +216,7 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 		}
 		switch event {
 			case .connected(_):
+				stopConnectTimer()
 				setSocketState(new_state: .Connected)
 				startWatchdog()
 				onConnected?()
@@ -211,14 +243,19 @@ class StarscreamDelegate : NSObject, WebSocketDelegate {
 			default:
 				setSocketState(new_state: .Disconnected(true))
 				stopWatchdog()
+				stopConnectTimer()
 				Const.log("event=remote.disconnected.unexpected", warning: true)
 				DispatchQueue.main.async { self.onUnexpectedDisconnect?() }
 		}
 	}
 
+	/// The state changes at once, on the caller's thread, so later events see it; observers are told
+	/// on the main queue.
 	func setSocketState(new_state: SocketState) {
 		socket_state = new_state
-		NotificationCenter.default.post(name: Notification.Name(Const.ss_changed_notification), object: new_state)
+		DispatchQueue.main.async {
+			NotificationCenter.default.post(name: Notification.Name(Const.ss_changed_notification), object: new_state)
+		}
 	}
 
 	func sendBattery() {
