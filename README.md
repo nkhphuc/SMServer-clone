@@ -11,7 +11,7 @@ This repository is a maintained fork of [itsjunetime/smserver](https://github.co
 > - **Message ID on send:** sending returns the sent message's `guid`, over `/api/v1` and as the reply to the remote `send-message` command.
 > - **Remote connection that reconnects by itself** after any drop, with a watchdog for silent connections.
 >
-> Modified files: `libsmserver/Tweak.xm`, `src/SMServer/ios/Sender.m`, `src/SMServer/shared/ChatDelegate.swift`, `src/SMServer/shared/RequestManager.swift`, `src/SMServer/shared/ServerDelegate.swift`, `src/SMServer/shared/StarscreamDelegate.swift`, `docs/API/v1.md`, `docs/API/Remote.md`, `docs/Changelog.md` and this README. See [docs/Changelog.md](docs/Changelog.md). Like the original, this copy is licensed under the [GNU General Public License v3.0](LICENSE) and comes with no warranty.
+> Modified files: `libsmserver/Tweak.xm`, `src/SMServer/ios/Sender.m`, `src/SMServer/shared/ChatDelegate.swift`, `src/SMServer/shared/RequestManager.swift`, `src/SMServer/shared/ServerDelegate.swift`, `src/SMServer/shared/StarscreamDelegate.swift`, `src/SMServer/ios/ContentView.swift`, `docs/API/v1.md`, `docs/API/Remote.md`, `docs/Changelog.md` and this README. See [docs/Changelog.md](docs/Changelog.md). Like the original, this copy is licensed under the [GNU General Public License v3.0](LICENSE) and comes with no warranty.
 
 ## What changed from upstream
 

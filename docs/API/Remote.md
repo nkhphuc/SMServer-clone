@@ -11,6 +11,7 @@ To enable it, you'll need to toggle the `Enable remote connection` setting on th
 ### Staying connected
 Once the host has connected, it keeps the connection up for as long as its server runs with `Enable remote connection` on:
 - If the connection drops for any reason (network change, airplane mode, the remote server restarting), the host reconnects by itself after 5, 10, 20 and 40 seconds, then every 60 seconds, with no limit on attempts. It reuses the id it registered with, so the remote server sees the same host come back.
+- A connection attempt that has not opened within 15 seconds is dropped and counts as a failed attempt, so the next retry always follows. This matters when the remote server is down: the connection is refused, and the websocket library does not report that.
 - If nothing at all (a message, a ping or a pong) arrives from the remote server for 2 minutes, the host treats the connection as dead, closes it, and reconnects. The remote server should therefore ping the host regularly (every 15–60 seconds).
 - Turning `Enable remote connection` off, or stopping the server, stops the reconnecting.
 
