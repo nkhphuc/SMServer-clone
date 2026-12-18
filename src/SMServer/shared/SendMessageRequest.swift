@@ -5,6 +5,8 @@ class SendMessageRequest {
 	let text: String
 	let subject: String
 	let photos: String
+	/// The address to send from (optional), as for a send without attachments.
+	let from: String
 	let attachments: [Attachment]
 
 	init(_ json: [String:Any]) {
@@ -20,6 +22,7 @@ class SendMessageRequest {
 		text = json["text"] as? String ?? ""
 		photos = json["photos"] as? String ?? ""
 		subject = json["subject"] as? String ?? ""
+		from = (json["from"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 	}
 }
 

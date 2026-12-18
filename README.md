@@ -10,8 +10,9 @@ This repository is a maintained fork of [itsjunetime/smserver](https://github.co
 > - **Delivery status:** every message includes `delivery_status` (`sent`, `delivered`, `failed` or `pending`) and the raw `is_sent`, `is_delivered`, `error` and `date_delivered` fields.
 > - **Message ID on send:** sending returns the sent message's `guid`, over `/api/v1` and as the reply to the remote `send-message` command.
 > - **Remote connection that reconnects by itself** after any drop, with a watchdog for silent connections.
+> - **Sender list over the remote connection:** the `get-senders` command returns the addresses the iPhone can send from, its SIM number included.
 >
-> Modified files: `libsmserver/Tweak.xm`, `src/SMServer/ios/Sender.m`, `src/SMServer/shared/ChatDelegate.swift`, `src/SMServer/shared/RequestManager.swift`, `src/SMServer/shared/ServerDelegate.swift`, `src/SMServer/shared/StarscreamDelegate.swift`, `src/SMServer/ios/ContentView.swift`, `docs/API/v1.md`, `docs/API/Remote.md`, `docs/Changelog.md` and this README. See [docs/Changelog.md](docs/Changelog.md). Like the original, this copy is licensed under the [GNU General Public License v3.0](LICENSE) and comes with no warranty.
+> Modified files: `libsmserver/Tweak.xm`, `src/SMServer/ios/Sender.m`, `src/SMServer/shared/ChatDelegate.swift`, `src/SMServer/shared/RequestManager.swift`, `src/SMServer/shared/SendMessageRequest.swift`, `src/SMServer/shared/ServerDelegate.swift`, `src/SMServer/shared/StarscreamDelegate.swift`, `src/SMServer/ios/ContentView.swift`, `docs/API/v1.md`, `docs/API/Remote.md`, `docs/Changelog.md` and this README. See [docs/Changelog.md](docs/Changelog.md). Like the original, this copy is licensed under the [GNU General Public License v3.0](LICENSE) and comes with no warranty.
 
 ## What changed from upstream
 

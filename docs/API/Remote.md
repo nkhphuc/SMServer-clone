@@ -54,7 +54,8 @@ __Types of Requests__
 | `get-name` | `requests?name` | rwr | |
 | `get-attachment` | `data?path` | rwr | The REST API returns data for this, so read the below section on how this websocket system handles data |
 | `get-icon` | `data?chat` | rwr | Once again, read the below section on how this websocket system handles data |
-| `send-message` | POST `send` | req | Read the below section on sending messages through this system |
+| `send-message` | POST `send` | rwr | Read the below section on sending messages through this system |
+| `get-senders` | `GET /api/v1/senders` | rwr | The addresses this iPhone can send from, including its SIM number. Read the below section on `get-senders` |
 | `attachment-data` | | req | Used to help with sending attachments through `send-message`, and is not used at all when using the REST API instead of the Remote version. |
 | `send-tapback` | `send?tapback` | req | |
 | `delete-chat` | `send?delete_chat` | req | |
@@ -84,6 +85,7 @@ The client must send an initial socket message to tell the host that it is tryin
 	"chat": "+11231231234",
 	"text": "This is the body of the text message!",
 	"subject": "This is the subject of the text message!",
+	"from": "+11239876543",
 	"attachments": [
 		{
 			"id": "0129hd21h9d1209jd43n288bwlo9d",
@@ -98,6 +100,8 @@ The client must send an initial socket message to tell the host that it is tryin
 	]
 }
 ```
+
+`from` is optional: the address to send from, one of the `address` values `get-senders` returns. Without it, iOS uses the address the conversation last sent from, which on an Apple Account shared by several iPhones can be another iPhone's number. It works like `from` in the v1 API (see [Choosing the sender](v1.md#choosing-the-sender-from)).
 
 __The Attachment Fields__
 - `id`: A UUID for the attachment that will be used to identify it when sending data for the attachments later on
@@ -143,5 +147,23 @@ For a message without attachments, the host replies to `send-message` with the s
 - `guid`: the sent message's id (`null` when it could not be read). Pass it to `get-messages` results or `GET /api/v1/messages/{guid}` to follow the message's `delivery_status`.
 - `service`: `iMessage` or `SMS`; `from`: the address it was sent from (`null` when unknown).
 
+When `from` was given and cannot be used, nothing is sent and the reply has `ok: false` with one of these reasons: `sender_unavailable` (not one of this iPhone's addresses), `sender_requires_imessage` (the conversation goes over SMS, which always uses the SIM number), `sender_locked_group` (group conversations keep their address) or `sender_unsupported`. Send again without `from`, or with an address from `get-senders`.
+
 A client that gets no reply within a few seconds should assume the host did not receive the request (for example because the connection had just died), check the conversation with `get-messages` for the text before resending, and only then send it again.
+
+## `get-senders`
+Asks the host which addresses it can send from. It takes no parameters (send `"params": {}`), and the host always replies with the same `id`:
+```json
+{
+	"items": [
+		{ "address": "+11239876543", "type": "phone", "services": ["iMessage", "SMS"] },
+		{ "address": "+11230001111", "type": "phone", "services": ["iMessage"] },
+		{ "address": "me@icloud.com", "type": "email", "services": ["iMessage"] }
+	],
+	"count": 3
+}
+```
+The items are the same as those of [`GET /api/v1/senders`](v1.md#get-apiv1senders). The entry whose `services` include `SMS` is this iPhone's own SIM number. Other phone numbers are other iPhones on the same Apple Account. No `SMS` entry means iOS doesn't know the SIM's number (some carriers don't store it on the SIM).
+
+When the libsmserver tweak doesn't answer, the reply is `{ "items": [], "count": 0, "error": "tweak_unreachable" }`. Older builds don't know `get-senders` and send no reply at all, so wait a few seconds at most.
 

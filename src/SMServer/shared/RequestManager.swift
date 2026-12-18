@@ -35,6 +35,8 @@ class RequestManager {
 					self.handleTyping(msg)
 				case .Ping:
 					self.handlePing(msg)
+				case .GetSenders:
+					self.handleGetSenders(msg)
 				default:
 					Const.log("Enum variant \(msg.command) should never be sent to the host")
 			}
@@ -45,6 +47,24 @@ class RequestManager {
 		let response = SocketMessage(msg.id, command: .Pong, data: ["server_time": Const.unixNow()], incoming: false)
 		Const.log("event=remote.ping id=\(msg.id ?? "")")
 		StarscreamDelegate.sharedDelegate.sendData(data: response.json())
+	}
+
+	/// The addresses this iPhone can send from (same items as GET /api/v1/senders), so a remote
+	/// client can learn the SIM number. Always replies: an empty list when the tweak doesn't answer.
+	func handleGetSenders(_ msg: SocketMessage) {
+		DispatchQueue.global(qos: .userInitiated).async {
+			var reply: [String: Any]
+			do {
+				let items = try ServerDelegate.shared().listSenders()
+				reply = ["items": items, "count": items.count]
+			} catch {
+				Const.log("event=remote.senders.failed error=\(error)", warning: true)
+				reply = ["items": [[String: Any]](), "count": 0, "error": "tweak_unreachable"]
+			}
+			DispatchQueue.main.async {
+				self.sendRequestResponse(msg, data: reply)
+			}
+		}
 	}
 
 	func handleJsonRequest(_ msg: SocketMessage) {
@@ -192,12 +212,15 @@ class RequestManager {
 				return file_dir.path
 			}
 
-			let params = [
+			var params = [
 				"text": send_req.text,
 				"chat": send_req.chat,
 				"subject": send_req.subject,
 				"photos": send_req.photos
 			]
+			if !send_req.from.isEmpty {
+				params["from"] = send_req.from
+			}
 
 			Const.log("Sending message...")
 
@@ -239,7 +262,8 @@ let str_to_command: [String:APICommand] = [
 	"read-message": .ReadMessage,
 	"hello": .Hello,
 	"ping": .Ping,
-	"pong": .Pong
+	"pong": .Pong,
+	"get-senders": .GetSenders
 ]
 
 class SocketRequest {
@@ -274,4 +298,5 @@ enum APICommand {
 	case Hello
 	case Ping
 	case Pong
+	case GetSenders
 }
